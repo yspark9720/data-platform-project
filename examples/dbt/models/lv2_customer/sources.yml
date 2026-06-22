@@ -1,0 +1,19 @@
+version: 2
+
+sources:
+  - name: lv1_crm
+    schema: lv1_crm
+    tables:
+      - name: customer_contact
+  - name: lv1_orders
+    schema: lv1_orders
+    tables:
+      - name: payment_history
+  - name: lv1_web
+    schema: lv1_web
+    tables:
+      - name: member_base
+  - name: lv1_marketing
+    schema: lv1_marketing
+    tables:
+      - name: marketing_consent

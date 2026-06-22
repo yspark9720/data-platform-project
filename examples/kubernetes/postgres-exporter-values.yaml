@@ -1,0 +1,19 @@
+prometheus-postgres-exporter:
+  image:
+    registry: "<AWS_ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com"
+    repository: "sample/postgres-exporter"
+    tag: "v0.0.1"
+    pullPolicy: IfNotPresent
+    pullSecrets:
+      - ecr-registry-secret
+
+  # Portfolio version: never place DB passwords in values.yaml.
+  config:
+    datasourceSecret:
+      name: postgres-exporter-datasource
+      key: DATA_SOURCE_NAME
+
+  serviceMonitor:
+    enabled: true
+    additionalLabels:
+      release: monitoring

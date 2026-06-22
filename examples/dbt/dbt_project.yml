@@ -1,0 +1,21 @@
+name: 'portfolio_data_platform'
+version: '1.0.0'
+config-version: 2
+profile: 'default'
+model-paths: ['models']
+macro-paths: ['macros']
+target-path: 'target'
+clean-targets:
+  - 'target'
+  - 'dbt_packages'
+
+on-run-start:
+  - "{{ create_cleanse_contact_function() }}"
+
+models:
+  portfolio_data_platform:
+    +persist_docs:
+      relation: true
+      columns: true
+    lv2_customer:
+      +materialized: table

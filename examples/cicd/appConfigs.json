@@ -1,0 +1,32 @@
+{
+  "airflow": {
+    "main": {
+      "path": "airflow/airflow/values.yaml",
+      "repo": "sample/airflow",
+      "dir": "airflow/airflow",
+      "yqPath": ".airflow.defaultAirflowTag"
+    }
+  },
+  "dbt": {
+    "main": {
+      "path": "airflow/dbt/values.yaml",
+      "repo": "sample/dbt-runner",
+      "dir": "airflow/dbt",
+      "yqPath": ".main.tag"
+    }
+  },
+  "monitoring": {
+    "grafana": {
+      "path": "monitoring/kube-prometheus-stack/values.yaml",
+      "repo": "sample/grafana",
+      "dir": "monitoring/grafana",
+      "yqPath": ".kube-prometheus-stack.grafana.image.tag"
+    },
+    "postgresExporter": {
+      "path": "monitoring/postgres-exporter/values.yaml",
+      "repo": "sample/postgres-exporter",
+      "dir": "monitoring/postgres-exporter",
+      "yqPath": ".prometheus-postgres-exporter.image.tag"
+    }
+  }
+}

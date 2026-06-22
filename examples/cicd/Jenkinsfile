@@ -1,0 +1,92 @@
+// Sanitized portfolio Jenkinsfile
+// Pattern: changed-path detection -> selective parallel build -> ECR push -> Helm values tag update -> GitOps commit.
+
+pipeline {
+    agent { label 'docker' }
+
+    parameters {
+        choice(name: 'BUILD_TARGET', choices: ['auto', 'airflow', 'dbt', 'monitoring'], description: 'auto uses changed path detection')
+        choice(name: 'VERSION_UP_TYPE', choices: ['Patch', 'Minor', 'Major'], description: 'Manual build semantic version bump')
+    }
+
+    environment {
+        ECR_REGISTRY = '<AWS_ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com'
+        REGION = '<REGION>'
+        K8S_REPO_URL = '<PRIVATE_MANIFEST_REPO_URL>'
+        GIT_CREDENTIALS_ID = '<JENKINS_GIT_CREDENTIAL_ID>'
+    }
+
+    stages {
+        stage('Prepare') {
+            steps {
+                sh 'apk add --no-cache aws-cli git jq yq || true'
+            }
+        }
+
+        stage('Detect Build Targets') {
+            steps {
+                script {
+                    def appConfigs = parseJson(readFile('appConfigs.json'))
+                    def buildList = []
+                    def changedFiles = sh(script: 'git diff --name-only HEAD~1 HEAD || true', returnStdout: true).trim().split('\n') as Set
+
+                    if (params.BUILD_TARGET == 'auto') {
+                        appConfigs.each { appName, components ->
+                            components.each { compName, cfg ->
+                                if (changedFiles.any { it.startsWith("${cfg.dir}/") }) {
+                                    buildList.add([app: appName, comp: compName] + cfg)
+                                }
+                            }
+                        }
+                    } else {
+                        appConfigs[params.BUILD_TARGET].each { compName, cfg ->
+                            buildList.add([app: params.BUILD_TARGET, comp: compName] + cfg)
+                        }
+                    }
+
+                    if (buildList.isEmpty()) {
+                        currentBuild.description = 'No relevant changes detected'
+                        return
+                    }
+                    env.BUILD_TARGETS = groovy.json.JsonOutput.toJson(buildList)
+                }
+            }
+        }
+
+        stage('Build and GitOps Update') {
+            when { expression { env.BUILD_TARGETS != null && env.BUILD_TARGETS != '[]' } }
+            steps {
+                script {
+                    def targets = parseJson(env.BUILD_TARGETS)
+                    def tasks = [:]
+                    targets.each { target ->
+                        tasks["Deploy ${target.app}-${target.comp}"] = {
+                            processDeployment(target)
+                        }
+                    }
+                    parallel tasks
+                }
+            }
+        }
+    }
+}
+
+def processDeployment(Map target) {
+    def nextTag = "v0.0.${env.BUILD_NUMBER}"
+    sh "aws ecr get-login-password --region ${env.REGION} | docker login --username AWS --password-stdin ${env.ECR_REGISTRY}"
+    dir(target.dir) {
+        sh "docker build -t ${env.ECR_REGISTRY}/${target.repo}:${nextTag} ."
+        sh "docker push ${env.ECR_REGISTRY}/${target.repo}:${nextTag}"
+    }
+    dir("manifest-${target.app}-${target.comp}") {
+        sh "git clone ${env.K8S_REPO_URL} ."
+        sh "yq -i '${target.yqPath} = \"${nextTag}\"' ${target.path}"
+        sh "git add ${target.path} && git commit -m 'Deploy ${target.app}-${target.comp}:${nextTag}' || true"
+        sh "git push origin HEAD:main || true"
+    }
+}
+
+@NonCPS
+def parseJson(String text) {
+    return new groovy.json.JsonSlurperClassic().parseText(text)
+}
