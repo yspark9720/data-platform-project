@@ -1,83 +1,73 @@
 # 01. 프로젝트 개요와 정리 기준
 
-이 저장소는 내부 데이터 플랫폼 운영 경험을 공개 가능한 형태로 재구성한 문서와 예시 코드입니다. 원본 프로젝트는 하나의 기능만 담당하는 저장소가 아니라, 인프라 구성, Kubernetes 운영, 이미지 빌드/배포, Airflow/dbt 데이터 처리 코드가 브랜치별로 나뉘어 관리되는 구조였습니다.
+원본 저장소는 브랜치별로 역할이 나뉘어 있었습니다. Terraform 브랜치에는 AWS 구성, k8s 브랜치에는 Kubernetes 리소스, main 브랜치에는 Dockerfile과 Jenkins 배포 코드, dags 브랜치에는 Airflow DAG와 dbt 코드가 들어 있었습니다.
 
-공개용 저장소에서는 회사명, 계정 ID, 엔드포인트, 실제 테이블명, 시크릿을 제거하고 작업 구조와 처리 방식을 중심으로 정리했습니다.
+처음에는 Airflow DAG 위주로만 정리할 수도 있었지만, 실제로는 DAG만 떼어놓고 설명하기가 어려웠습니다. DAG가 돌려면 RDS, ECR, k3s, Jenkins, ArgoCD, Secret, S3 경로가 같이 맞아야 했고, 장애가 났을 때도 DAG 코드만 보는 게 아니라 배포/인프라/DB 상태를 같이 봐야 했습니다.
 
-## 원본 저장소 구성
+그래서 이 저장소는 데이터 처리 코드만 따로 떼지 않고, 운영 흐름 기준으로 정리했습니다.
 
-| 구분 | 원본 브랜치 역할 | 공개용 저장소에 남긴 범위 |
+## 원본 브랜치 기준
+
+| 브랜치 성격 | 다루던 내용 | 공개용으로 남긴 것 |
 |---|---|---|
-| 인프라 | Terraform 기반 AWS 리소스 관리 | VPC, Private Subnet, RDS, S3, ECR, IAM, Security Group 모듈 구조 예시 |
-| 플랫폼 | k3s/Kubernetes 구성요소 관리 | Airflow, Jenkins, ArgoCD, dbt Runner, Monitoring stack Helm values 예시 |
-| 배포 | Dockerfile, Jenkinsfile, 배포 설정 관리 | 변경 파일 기준 이미지 빌드, ECR push, Helm values image tag 갱신 흐름 |
-| 데이터 처리 | Airflow DAG와 dbt 모델 관리 | FDW 동기화, S3 파일 처리, LV0/LV1/LV2 데이터 계층 처리 예시 |
+| Terraform | VPC, Subnet, RDS, S3, ECR, IAM, Security Group | 실제 값 제거 후 모듈 구조만 예시화 |
+| Kubernetes | Airflow, Jenkins, ArgoCD, dbt Runner, Monitoring | Helm values와 Secret 참조 방식 예시 |
+| Main | Dockerfile, Jenkinsfile, appConfigs.json | 변경 감지 기반 이미지 빌드/배포 흐름 |
+| Dags | Airflow DAG, dbt models/macros, helper 코드 | FDW 동기화와 mart 변환 흐름 |
 
-## 작업 범위를 함께 정리한 이유
+## 정리할 때 기준으로 둔 것
 
-Airflow DAG는 단독으로 존재하지 않았습니다. DAG가 정상적으로 실행되려면 아래 조건이 함께 맞아야 했습니다.
+### 원본 이름은 최대한 제거
 
-- 원격 DB와 RDS 사이의 네트워크 경로
-- Airflow metadata DB와 적재 대상 PostgreSQL 구성
-- DAG 코드와 dbt project가 올라가는 컨테이너 이미지
-- 이미지를 저장하는 ECR repository
-- Kubernetes에서 이미지를 pull하기 위한 Secret
-- Jenkins에서 이미지 tag를 갱신하는 배포 흐름
-- 실패 여부를 확인할 수 있는 로그와 지표
+회사명, 고객사명, 내부 시스템명, 실제 테이블명은 남기지 않았습니다. 프로젝트를 설명하는 데 꼭 필요한 경우에도 `customer`, `orders`, `events`, `marketing_consent`처럼 일반적인 이름으로 바꿨습니다.
 
-그래서 공개용 저장소도 단순 DAG 샘플만 남기지 않고, 데이터 파이프라인이 실제로 운영되기 위해 필요한 주변 구성까지 함께 정리했습니다.
+### 코드 전체보다 흐름을 남김
+
+원본을 통째로 옮기면 공개하기도 어렵고, 보는 사람 입장에서도 핵심이 흐려질 수 있다고 봤습니다. 그래서 전체 파일을 다 넣기보다 아래 흐름이 보이게만 재구성했습니다.
 
 ```text
-Terraform
-  -> AWS 네트워크, RDS, S3, ECR, IAM 구성
-
-k3s / Kubernetes
-  -> Airflow, Jenkins, ArgoCD, dbt Runner, Monitoring stack 실행
-
-Jenkins / ECR / ArgoCD
-  -> 변경된 컴포넌트 이미지 빌드
-  -> ECR push
-  -> Helm values image tag 갱신
-  -> ArgoCD 동기화
-
-Airflow / dbt
-  -> FDW/S3 기반 수집
-  -> LV0/LV1/LV2 데이터 계층 처리
-  -> 외부 시스템 refresh/export 실행
+Terraform으로 AWS 기반 리소스 구성
+  -> k3s 위에 Airflow/Jenkins/ArgoCD/Monitoring 배포
+  -> Jenkins에서 변경된 컴포넌트만 이미지 빌드
+  -> ECR push 후 Helm values tag 갱신
+  -> ArgoCD가 클러스터에 반영
+  -> Airflow/dbt가 FDW/S3 기반 데이터 처리
 ```
 
-## 운영 중 고려한 부분
+### 실제로 신경 썼던 부분을 남김
 
-### Private 환경의 접근 경로
+문서에는 단순 기술 스택보다 운영 중 신경 써야 했던 부분을 남겼습니다.
 
-주요 서버와 DB는 Private Subnet 중심으로 두고, 운영 접근은 SSM과 제한된 포트포워딩을 사용하는 구조였습니다. 이 구조에서는 서버 생성뿐 아니라 보안그룹, VPC Endpoint, IAM 권한, 접근 경로를 함께 맞춰야 했습니다.
+- Private Subnet 환경에서 접근 경로를 어떻게 둘지
+- ECR imagePullSecret 만료를 어떻게 처리할지
+- Airflow metadata DB를 Pod 생명주기와 어떻게 분리할지
+- Jenkinsfile이 컴포넌트별 설정에 너무 묶이지 않게 할지
+- FDW 동기화 실패 시 기존 target table을 어떻게 보호할지
+- 복호화 대상 컬럼 처리 중 원문 값이 로그에 남지 않게 할지
 
-### Kubernetes 구성 관리
-
-Airflow, Jenkins, ArgoCD, Grafana 계열 컴포넌트를 k3s 위에서 Helm values로 관리했습니다. 운영 중에는 외부 RDS 연결, ECR imagePullSecret 만료, NodePort 접근, 리소스 요청/제한, 로그와 메트릭 수집 설정을 함께 관리해야 했습니다.
-
-### 변경 범위를 줄이는 배포 방식
-
-Jenkins는 `appConfigs.json`을 기준으로 컴포넌트별 Dockerfile, ECR repository, Helm values 경로를 읽습니다. 커밋에서 변경된 파일을 기준으로 필요한 이미지만 빌드하고, 빌드된 image tag만 manifest branch에 반영하는 흐름으로 구성했습니다.
-
-### FDW 동기화 실패 영향 최소화
-
-원격 테이블 동기화는 실패했을 때 기존 운영 테이블을 깨뜨리지 않는 것이 중요했습니다. 복호화가 필요 없는 테이블은 CTAS로 복제하고, 복호화가 필요한 테이블은 Python batch 경로로 분리했습니다. 복호화 대상 테이블은 temp table에 먼저 적재한 뒤 전체 batch가 성공했을 때만 target table과 swap하도록 구성했습니다.
-
-### 공개 가능한 내용과 제거해야 할 내용 분리
-
-원본에는 AWS Account ID, ECR 주소, S3/RDS 엔드포인트, 내부 테이블명, 접속 정보성 값이 포함되어 있었습니다. 공개용 저장소에는 원본 코드를 그대로 옮기지 않고, 처리 구조를 설명할 수 있는 샘플 코드와 문서만 남겼습니다.
-
-## 공개용 저장소에 포함한 것
+## 이 저장소에 넣은 것
 
 - Terraform module skeleton
-- Kubernetes/Helm values 예시
-- Jenkins 변경 감지 기반 선택 빌드 예시
+- Kubernetes Helm values 예시
+- ECR token refresher CronJob 예시
+- Jenkinsfile과 appConfigs.json 예시
 - Airflow FDW 동기화 DAG 예시
-- dbt 고객 마트 모델 예시
-- 비식별화 점검 기준
-- 면접 및 이력서 작성 시 참고할 수 있는 설명 메모
+- dbt customer mart 예시
+- 공개 전 제거 항목 체크 문서
+- 면접/이력서용 메모
 
-## 설명 기준
+## 이 저장소에 넣지 않은 것
 
-회사 원본 코드는 공개하지 않았습니다. 이 저장소는 실제 운영 구조를 바탕으로 회사명, 계정, 엔드포인트, 테이블명, 컬럼명, 시크릿을 제거한 재구현 예시입니다. 설명할 때도 특정 회사나 내부 시스템명이 아니라, AWS Private 환경에서 데이터 플랫폼을 운영하기 위해 어떤 구성요소를 연결했고 어떤 문제를 처리했는지를 기준으로 설명합니다.
+- 회사 GitHub 원본 코드
+- 실제 계정 ID, endpoint, bucket 이름
+- DB 계정/패스워드, token, webhook
+- 실제 테이블명/컬럼명/고객 데이터
+- 내부 Git URL, Jenkins credential ID
+- 운영 로그 원문
+- tfstate, tfvars, env, kubeconfig
+
+## 정리하면서 느낀 점
+
+이 프로젝트는 코드 하나만 잘 짜면 끝나는 구조가 아니었습니다. Airflow DAG 하나를 수정해도 이미지 빌드, ECR push, Helm values tag 변경, ArgoCD 반영, DB 연결, Secret 설정까지 같이 맞아야 했습니다.
+
+그래서 공개용으로도 “DAG 예시”만 남기기보다, 데이터 파이프라인이 운영 환경에 올라가기까지 어떤 구성들이 연결되는지 보이게 정리했습니다.

@@ -1,5 +1,4 @@
 .gitignore
-MANIFEST.txt
 README.md
 docs/01-project-direction.md
 docs/02-architecture.md

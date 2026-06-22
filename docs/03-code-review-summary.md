@@ -1,148 +1,135 @@
-# 03. 코드 구조 점검 기록
+# 03. 원본 브랜치 점검 메모
 
-업로드된 4개 브랜치를 기준으로 구조를 확인하고, 공개용 저장소에 남길 수 있는 부분과 제거해야 할 부분을 분리했습니다. 원본 코드 자체를 공개하지 않고, 작업 방식과 구조를 재구현하는 쪽으로 정리했습니다.
+업로드한 4개 브랜치를 보면서 공개용 저장소에 남길 수 있는 부분과 빼야 하는 부분을 나눴습니다. 원본 파일을 그대로 복사하지 않고, 구조를 이해할 수 있는 정도로만 다시 만들었습니다.
 
-## 저장소 규모
+## 먼저 확인한 것
 
-확인한 범위는 단일 스크립트 수준이 아니라 운영 저장소에 가까웠습니다.
+대략 아래 정도의 파일들이 있었습니다.
 
-| 영역 | 확인된 구성 |
+| 영역 | 확인한 내용 |
 |---|---|
-| Airflow DAG Python | 약 30개 이상 |
-| dbt SQL models/macros | 약 80개 이상 |
-| Terraform `.tf` | 약 30개 이상 |
-| Kubernetes/Helm YAML | 약 40개 이상 |
-| Dockerfile | 약 20개 |
-| Jenkins Pipeline | 1개, 약 300라인 |
+| Airflow DAG | Python DAG 30개 이상 |
+| dbt | SQL model, macro 80개 이상 |
+| Terraform | `.tf` 파일 30개 이상 |
+| Kubernetes | Helm values/YAML 40개 이상 |
+| Docker | Dockerfile 20개 수준 |
+| Jenkins | Jenkinsfile 1개, 약 300라인 |
 
-파일 수보다 중요한 점은 각 영역이 따로 존재하는 것이 아니라 서로 연결되어 있다는 점입니다. Terraform은 실행 기반을 만들고, Kubernetes는 운영 컴포넌트를 올리며, Jenkins는 이미지를 배포하고, Airflow/dbt는 실제 데이터 처리를 담당합니다.
+파일 수를 적은 이유는 규모를 부풀리려는 게 아니라, 이 코드가 한두 개 DAG만 있는 형태는 아니었기 때문입니다. Terraform, Kubernetes, Jenkins, Airflow/dbt가 같이 맞물려 돌아가는 구조였습니다.
 
-## Branch별 확인 내용
+## Terraform branch
 
-### Terraform branch
+확인한 내용입니다.
 
-확인된 작업 범위입니다.
-
-- VPC/Subnet/IGW/NAT 구성
+- VPC, Subnet, IGW, NAT
 - Private Hub, Management, DB subnet 분리
-- ECR/S3 VPC Endpoint 구성
-- Transit Gateway attachment 구성
-- Management/Hub/RDS 보안그룹 구성
-- EC2, RDS PostgreSQL, S3, ECR, IAM 모듈화
-- Terraform state bootstrap 구성
+- ECR/S3 VPC Endpoint
+- Transit Gateway attachment
+- Management/Hub/RDS Security Group
+- EC2, RDS PostgreSQL, S3, ECR, IAM 모듈
+- Terraform state bootstrap
 
-공개용 문서에서는 실제 리소스명과 계정 정보를 제거하고, 모듈 분리 방식과 Private 중심 네트워크 설계를 남겼습니다.
+공개용 예시에서는 실제 리소스명, CIDR, TGW ID, account ID, bucket 이름은 전부 제거했습니다. 대신 `network`, `database`, `ecr`처럼 모듈이 어떻게 나뉘는지만 남겼습니다.
 
-### Kubernetes branch
+## Kubernetes branch
 
-확인된 작업 범위입니다.
+확인한 내용입니다.
 
 - Airflow Helm values
 - dbt Runner Deployment
-- Jenkins Controller/Agent Helm values
+- Jenkins Controller/Agent values
 - ArgoCD values
-- Prometheus/Grafana/Loki/Promtail/OTel Collector/Postgres Exporter 구성
+- Prometheus/Grafana/Loki/Promtail/OTel Collector
+- PostgreSQL Exporter
 - Grafana dashboard ConfigMap
 - ECR token refresher CronJob
 
-이 브랜치는 운영 흔적이 많이 남아 있었습니다. 특히 Airflow, Jenkins, ArgoCD, Monitoring을 각각 Helm values로 관리하고, ECR token 만료를 CronJob으로 처리한 부분은 공개용 예시로 남길 가치가 있었습니다.
+이 브랜치에서는 Secret 관리가 제일 조심스러웠습니다. values 파일에 DB 접속 정보처럼 보이는 값이 있었고, 공개용 예시에서는 전부 Secret 참조 방식으로 바꿨습니다.
 
-다만 원본 values에는 일부 접속 정보성 값이 포함되어 있어 공개용에서는 Secret 참조 방식으로 바꿨습니다.
+ECR token refresher는 따로 남겼습니다. Private ECR을 쓰면 imagePullSecret 만료 처리를 해야 해서, 실제 운영에서 그냥 지나치기 어려운 부분이기 때문입니다.
 
-### Main branch
+## Main branch
 
-확인된 작업 범위입니다.
+확인한 내용입니다.
 
-- Jenkinsfile 기반 CI/CD
-- `appConfigs.json` 기반 컴포넌트 매핑
-- Dockerfile 모음
-- Airflow/dbt/Jenkins/ArgoCD/Monitoring 이미지 빌드
+- Jenkinsfile
+- `appConfigs.json`
+- 컴포넌트별 Dockerfile
 - ECR push
 - Helm values image tag update
-- Manifest branch push
+- manifest branch push
 
-여기서 중요한 부분은 Jenkinsfile이 단순 빌드 스크립트가 아니라는 점입니다. 변경된 파일을 기준으로 빌드 대상을 계산하고, 빌드 결과를 Kubernetes manifest branch에 반영하는 구조였습니다.
+Jenkinsfile은 단순히 `docker build && push`만 하는 파일은 아니었습니다. 변경된 파일을 보고 어떤 컴포넌트를 빌드할지 계산한 다음, 결과 image tag를 manifest branch에 반영하는 흐름이 있었습니다.
 
-### Dags branch
+공개용 예시에서는 실제 ECR 주소, Git URL, credential ID, S3 경로를 제거하고, 변경 감지와 values tag 갱신 구조만 남겼습니다.
 
-확인된 작업 범위입니다.
+## Dags branch
+
+확인한 내용입니다.
 
 - Airflow DAG 목록
-- dbt project/models/macros
-- PostgreSQL helper, Salesforce helper, S3 helper
+- dbt project, models, macros
+- PostgreSQL/S3/Salesforce helper
 - FDW 기반 일 동기화
 - S3 파일 ingestion/extract
 - LV1/LV2 transform
-- Salesforce Data Stream refresh
-- Identity Resolution 실행
-- Braze segment 변환/전달
+- Data Cloud refresh, Identity Resolution
+- segment 파일 변환/전달
 
-DAG는 단순 스케줄러 역할만 하는 것이 아니라, 소스 완료 확인, 상태 테이블 기록, 파일 처리, dbt 실행, 외부 시스템 refresh까지 포함하고 있었습니다.
+DAG는 단순 스케줄 등록용 코드가 아니라, 소스 완료 확인, 상태 테이블 기록, 파일 변환, dbt 실행, 외부 시스템 refresh까지 같이 처리하고 있었습니다.
 
-## 공개용 예시로 남긴 핵심 코드
+## 공개용으로 따로 만든 예시
 
-### `daily_fdw_sync_sanitized.py`
+### `examples/airflow/dags/daily_fdw_sync_sanitized.py`
 
-이 코드는 운영 중 고려해야 하는 조건이 많이 포함되어 있어 공개용 예시로 분리했습니다.
+원본의 핵심 흐름만 남겼습니다.
 
-- 소스 완료 상태 확인 후 동기화 시작
-- 복호화 필요 여부에 따라 CTAS 경로와 Python batch 경로 분리
-- server-side cursor와 `execute_values` 기반 batch insert
-- temp table 적재 후 성공 시 target table swap
+- 소스 완료 상태 확인
 - 테이블별 sync status 기록
-- 실패 시 기존 target table 보호
+- CTAS 처리와 Python batch 처리 분리
+- server-side cursor 사용
+- `execute_values` 기반 batch insert
+- temp table 적재 후 성공 시 swap
+- 실패 시 기존 target table 유지
 
-공개용 예시는 실제 테이블명과 복호화 대상 컬럼을 일반명으로 바꿨습니다.
+실제 테이블명, 컬럼명, 복호화 함수명은 일반명으로 바꿨습니다.
 
-### `Jenkinsfile` + `appConfigs.json`
+### `examples/cicd/Jenkinsfile`
 
-이 코드는 배포 자동화 흐름을 설명하기 위해 공개용 예시로 분리했습니다.
+배포 흐름을 설명할 수 있을 정도로만 다시 만들었습니다.
 
-- 변경 파일 기반 빌드 대상 계산
-- 컴포넌트별 Dockerfile/ECR/Helm values 경로 매핑
-- 여러 대상 병렬 빌드
-- ECR push 이후 manifest branch의 image tag 갱신
-- ArgoCD가 바라보는 Git 상태 변경
+- 변경 파일 기준 빌드 대상 계산
+- `appConfigs.json` 기반 매핑
+- Docker build
+- ECR push
+- Helm values image tag 변경
+- manifest branch push
 
-공개용 예시는 실제 ECR registry, Git URL, credential ID를 placeholder로 바꿨습니다.
+실제 registry, Git URL, credential ID는 placeholder로 바꿨습니다.
 
-### Terraform module skeleton
+### `examples/terraform`
 
-Terraform 쪽은 전체 원본을 공개하기보다 모듈 분리 방식만 남겼습니다.
+전체 Terraform 원본을 옮기지 않고, 모듈 구조만 남겼습니다. 실제 CIDR, TGW ID, bucket, account ID는 넣지 않았습니다.
 
-- network
-- security
-- database
-- ecr
+### `examples/dbt`
 
-실제 CIDR, TGW ID, bucket 이름, account ID는 제거했습니다.
+실제 업무 모델명은 사용하지 않고 customer mart 형태로 다시 만들었습니다. 이메일/전화번호 정규화 macro 정도만 구조를 보여줄 수 있게 남겼습니다.
 
-### dbt model example
-
-dbt 쪽은 실제 업무 테이블명을 그대로 쓰지 않고, 고객 프로필 마트 예시로 재구성했습니다.
-
-- 고객 기본 정보
-- 이벤트 집계
-- 주문 집계
-- 마케팅 수신 동의
-- 이메일/전화번호 정규화 macro
-
-## 공개 전에 제거한 항목
-
-원본에서 아래 유형은 공개용 저장소에 남기지 않았습니다.
+## 공개용에서 뺀 것
 
 - AWS Account ID
 - ECR Registry 주소
 - S3 Bucket 실명
 - RDS Endpoint
-- DB username/password 성격의 값
-- GitHub organization/repository private URL
+- DB username/password
+- 내부 Git URL
 - 내부 이메일
-- Transit Gateway, VPC, Subnet, Security Group 등 실제 resource ID
-- 회사명/고객사명/내부 시스템명
-- 실제 업무 테이블명과 직접 식별 가능한 컬럼명
-- 운영 장애 로그 원문
+- AWS Resource ID
+- 회사명, 고객사명, 내부 시스템명
+- 실제 테이블명과 컬럼명
+- 고객 데이터 샘플
+- 운영 로그 원문
 
-## 정리
+## 정리 기준
 
-이 저장소는 회사 원본 코드를 공개하기 위한 저장소가 아닙니다. 원본 프로젝트에서 다뤘던 구조를 기준으로, 공개 가능한 수준의 샘플 코드와 문서만 다시 구성했습니다.
+원본 코드를 많이 보여주는 것보다, 내가 어떤 구조를 이해했고 어떤 부분을 조심해서 다뤘는지가 보이게 정리했습니다. 그래서 이 저장소에는 “전체 복사본”이 아니라, 공개해도 되는 수준으로 다시 만든 예시와 설명만 남겼습니다.
