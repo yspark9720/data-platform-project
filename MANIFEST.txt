@@ -1,11 +1,10 @@
 .gitignore
 README.md
-docs/01-project-direction.md
+docs/01-overview.md
 docs/02-architecture.md
-docs/03-code-review-summary.md
-docs/04-security-redaction-checklist.md
-docs/05-interview-answer-script.md
-docs/06-resume-bullets.md
+docs/03-deployment-flow.md
+docs/04-data-pipeline.md
+docs/05-operations.md
 examples/airflow/dags/customer_mart_transform.py
 examples/airflow/dags/daily_fdw_sync_sanitized.py
 examples/airflow/utils/postgres_helper.py
