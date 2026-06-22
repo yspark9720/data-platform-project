@@ -1,47 +1,66 @@
-# 05. 면접 설명 스크립트
+# 05. 면접 설명 메모
 
-## 1. 30초 요약
+이 문서는 면접에서 프로젝트 범위를 설명할 때 참고하기 위한 메모입니다. 회사 원본 코드는 공개하지 않았고, 실제로 다뤘던 구성요소와 처리 방식을 중심으로 정리했습니다.
 
-이 프로젝트는 AWS Private 환경 위에 데이터 플랫폼을 구축하고 운영 자동화까지 구성한 프로젝트입니다. Terraform으로 VPC, Subnet, RDS, S3, ECR, IAM을 모듈화했고, EC2 위 k3s 클러스터에 Airflow, dbt Runner, Jenkins, ArgoCD, Prometheus/Grafana/Loki를 배포했습니다. 데이터 파이프라인은 Airflow와 dbt로 LV0, LV1, LV2 계층을 구성했고, Jenkins에서는 변경 감지 기반으로 필요한 이미지만 빌드한 뒤 ECR에 push하고 Helm values를 갱신하는 GitOps 흐름을 구현했습니다.
+## 처음 설명할 때
 
----
+이 프로젝트는 내부 데이터 플랫폼 운영 작업이었습니다. AWS Private 환경에 인프라가 구성되어 있었고, 그 위에서 k3s 기반 Kubernetes, Airflow, dbt, Jenkins, ArgoCD, Grafana 계열 모니터링을 함께 사용했습니다.
 
-## 2. 1분 설명
+제가 정리한 공개용 저장소는 회사 원본 코드가 아니라, 실제 구조를 바탕으로 회사명, 계정, 엔드포인트, 테이블명, 시크릿을 제거한 재구현 예시입니다.
 
-제가 맡은 프로젝트는 데이터 파이프라인 코드뿐 아니라 데이터 플랫폼 운영 환경까지 포함했습니다. 인프라 쪽에서는 Terraform을 사용해 네트워크, 보안그룹, EC2, RDS, S3, ECR, IAM을 모듈로 분리했고, 운영 접근은 SSM 중심으로 구성했습니다. Kubernetes 쪽에서는 k3s 위에 Airflow, dbt, Jenkins, ArgoCD, 모니터링 스택을 Helm values로 관리했습니다.
+작업 범위는 크게 네 가지였습니다.
 
-CI/CD는 Jenkinsfile과 appConfigs.json을 이용해 컴포넌트별 Dockerfile, ECR repo, Helm values 경로를 매핑했습니다. 커밋에서 변경된 경로를 감지해서 필요한 컴포넌트만 병렬 빌드하고, 빌드한 이미지를 ECR에 push한 뒤 k8s manifest branch의 image tag를 자동으로 올리는 구조입니다.
+1. Terraform으로 관리되는 AWS 인프라 구조 파악 및 정리
+2. k3s 위에서 운영되는 Airflow/Jenkins/ArgoCD/Monitoring 구성 관리
+3. Jenkins 변경 감지 기반 이미지 빌드와 Helm values tag 갱신 흐름 정리
+4. Airflow/dbt 기반 FDW 동기화, S3 파일 처리, LV1/LV2 데이터 변환 구성
 
-데이터 파이프라인은 Airflow DAG와 dbt 모델로 구성했습니다. 특히 FDW 동기화 DAG에서는 원격 테이블 완료 상태를 확인한 뒤 일반 테이블은 CTAS로 빠르게 복제하고, 복호화가 필요한 테이블만 Python batch 경로로 분기했습니다. 복호화 경로는 임시 테이블에 먼저 적재하고 성공 시점에만 최종 테이블로 swap하도록 구성해 중간 실패 시 기존 데이터를 보호했습니다.
+## 조금 더 길게 설명할 때
 
----
+인프라 쪽은 Terraform으로 VPC, Subnet, Security Group, RDS, S3, ECR, IAM 등을 모듈화해서 관리하는 구조였습니다. 주요 서버와 DB는 Private 환경 중심으로 두고, 운영 접근은 SSM과 제한된 포트포워딩을 사용하는 방향이었습니다.
 
-## 3. 기술적으로 깊게 물어볼 때
+플랫폼 쪽은 EC2 위 k3s 클러스터에 Airflow, dbt Runner, Jenkins, ArgoCD, Prometheus/Grafana/Loki 계열 컴포넌트를 올려 운영했습니다. 모든 구성이 Helm values 중심으로 관리되었고, Private ECR 이미지를 사용했기 때문에 imagePullSecret 만료 대응도 필요했습니다.
 
-### Q. Jenkinsfile에서 어떤 점이 핵심인가요?
+배포 쪽은 Jenkinsfile과 appConfigs.json을 사용했습니다. appConfigs.json에는 컴포넌트별 Dockerfile, ECR repository, Helm values 경로, image tag 변경 위치가 들어 있고, Jenkins는 변경 파일 기준으로 필요한 컴포넌트만 빌드했습니다. 빌드 후 ECR에 push하고 manifest branch의 Helm values tag를 갱신하면 ArgoCD가 클러스터에 반영하는 흐름이었습니다.
 
-핵심은 Jenkinsfile에 컴포넌트를 전부 하드코딩하지 않고 `appConfigs.json`을 단일 배포 명세로 둔 점입니다. 이 파일에는 Dockerfile 경로, ECR repository, Helm values 파일, yq path가 들어 있습니다. Jenkins는 변경 파일 목록을 기준으로 어떤 컴포넌트를 빌드해야 하는지 계산하고, 대상이 여러 개면 parallel로 빌드합니다. 빌드 후에는 SemVer 태그를 증가시키고 ECR push 후 manifest branch의 Helm values tag를 갱신합니다.
+데이터 처리 쪽은 Airflow DAG와 dbt 모델이 중심이었습니다. 특히 FDW 동기화는 원격 테이블 완료 상태를 먼저 확인하고, 복호화가 필요 없는 테이블은 CTAS로 빠르게 복제했습니다. 복호화가 필요한 테이블은 Python batch 경로로 분리했고, temp table에 먼저 적재한 뒤 성공 시에만 target table로 swap해 실패 영향을 줄였습니다.
 
----
+## 질문별 답변 메모
 
-### Q. FDW 동기화에서 왜 CTAS와 Python 경로를 나눴나요?
+### Q. 이 프로젝트에서 제일 설명하고 싶은 부분은 무엇인가요?
 
-모든 테이블을 Python으로 row-by-row 처리하면 느립니다. 그래서 복호화가 필요 없는 테이블은 PostgreSQL의 `CREATE TABLE AS SELECT` 방식으로 DB 내부에서 빠르게 복제합니다. 반면 개인정보 복호화가 필요한 테이블은 Python에서 지정 컬럼만 복호화해야 하므로 server-side cursor로 batch fetch하고, `execute_values`로 page 단위 insert를 수행했습니다. 이렇게 해서 성능과 보안 요구사항을 분리했습니다.
+FDW 동기화와 Jenkins 배포 흐름입니다. FDW 동기화는 소스 완료 여부, 복호화 대상 컬럼, 대용량 batch 처리, 실패 시 기존 테이블 보호까지 같이 고려한 작업이었습니다. Jenkins 배포 흐름은 변경된 컴포넌트만 빌드하고 Helm values image tag를 갱신해 GitOps 배포로 연결한 구조입니다.
 
----
+### Q. Jenkinsfile에서는 어떤 점이 중요했나요?
+
+Jenkinsfile에 컴포넌트별 로직을 전부 하드코딩하지 않고 `appConfigs.json`을 별도로 둔 점입니다. 컴포넌트별 Dockerfile 경로, ECR repository, Helm values 파일, yq path를 설정 파일에서 읽고, 변경된 파일 목록을 기준으로 빌드 대상을 계산했습니다. 그래서 새 컴포넌트가 추가되어도 Jenkinsfile 자체를 크게 바꾸지 않고 설정을 확장할 수 있는 구조였습니다.
+
+### Q. FDW 동기화에서 CTAS와 Python batch를 왜 나눴나요?
+
+모든 테이블을 Python으로 row 단위 처리하면 불필요하게 느려집니다. 복호화가 필요 없는 테이블은 PostgreSQL 내부에서 `CREATE TABLE AS SELECT`로 복제하는 편이 단순하고 빠릅니다. 반면 개인정보 복호화가 필요한 테이블은 특정 컬럼을 Python에서 처리해야 하므로 server-side cursor로 batch fetch하고, `execute_values`로 page 단위 insert를 수행했습니다.
 
 ### Q. 실패 시 데이터 정합성은 어떻게 지켰나요?
 
-복호화 경로에서는 바로 target table을 덮어쓰지 않고 임시 테이블에 먼저 적재합니다. 모든 batch가 성공하면 마지막에 target table을 drop하고 임시 테이블을 rename하는 방식으로 swap합니다. 중간에 실패하면 임시 테이블만 정리하고 기존 target table은 유지되므로, 실패가 운영 데이터에 미치는 영향을 줄일 수 있습니다.
+복호화 대상 테이블은 target table을 바로 덮어쓰지 않았습니다. 먼저 temp table에 전체 데이터를 적재하고, 모든 batch가 성공한 뒤에만 target table과 swap했습니다. 중간에 실패하면 temp table만 정리하고 기존 target은 유지되기 때문에, 실패가 운영 테이블에 바로 영향을 주지 않습니다.
 
----
+### Q. Kubernetes 운영에서 기억나는 이슈는 무엇인가요?
 
-### Q. Kubernetes에서 운영 안정성을 위해 한 일은 무엇인가요?
+Private ECR 이미지를 사용하다 보니 imagePullSecret 만료를 신경 써야 했습니다. 그래서 ECR token refresher CronJob을 두고 Secret을 주기적으로 갱신하는 방식을 사용했습니다. 또한 Airflow는 내장 DB가 아니라 외부 RDS를 사용하도록 구성해 Pod 생명주기와 metadata DB를 분리했습니다.
 
-Airflow, Jenkins, ArgoCD, Monitoring component를 Helm chart/values로 선언적으로 관리했습니다. private ECR 이미지를 사용하기 때문에 ECR token 만료 문제를 해결하기 위해 CronJob으로 ImagePullSecret을 주기적으로 갱신했습니다. 또한 Prometheus/Grafana/Loki/Promtail/Postgres Exporter를 구성해서 Airflow, Jenkins, ArgoCD, DB, 서버 리소스 지표를 확인할 수 있도록 했습니다.
+### Q. 이 코드가 회사 원본인가요?
 
----
+아닙니다. 회사 원본 코드는 공개하지 않았습니다. 공개 저장소는 실제 구조와 문제 해결 방식만 남기고, 회사명, 계정 ID, 엔드포인트, 테이블명, 컬럼명, 시크릿을 제거해 다시 만든 샘플입니다.
 
-### Q. 포트폴리오 코드가 회사 원본인가요?
+## 피해야 할 표현
 
-아닙니다. 회사 원본 코드는 공개할 수 없기 때문에 구조와 문제 해결 방식만 유지하고, 회사명/계정/엔드포인트/테이블/컬럼/시크릿을 모두 제거한 비식별화 샘플로 재구현했습니다.
+- “회사 코드를 그대로 올렸습니다.”
+- “제가 전체 시스템을 혼자 다 만들었습니다.”
+- “보안상 문제 되는 건 없을 것 같습니다.”
+- “테이블명은 실제와 거의 같습니다.”
+
+대신 아래처럼 말합니다.
+
+```text
+회사 원본 코드는 공개하지 않았고, 실제 운영 구조를 바탕으로 비식별화된 샘플을 재구현했습니다.
+제가 담당하거나 분석한 범위는 인프라, Kubernetes 운영 구성, CI/CD, Airflow/dbt 파이프라인 연결 구조입니다.
+```

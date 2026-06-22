@@ -1,10 +1,12 @@
-# 03. 업로드 코드 분석 요약
+# 03. 코드 구조 점검 기록
 
-## 1. 전체 코드 규모
+업로드된 4개 브랜치를 기준으로 구조를 확인하고, 공개용 저장소에 남길 수 있는 부분과 제거해야 할 부분을 분리했습니다. 원본 코드 자체를 공개하지 않고, 작업 방식과 구조를 재구현하는 쪽으로 정리했습니다.
 
-업로드된 4개 zip을 기준으로 확인한 주요 파일 구성입니다.
+## 저장소 규모
 
-| 영역 | 주요 파일 수/내용 |
+확인한 범위는 단일 스크립트 수준이 아니라 운영 저장소에 가까웠습니다.
+
+| 영역 | 확인된 구성 |
 |---|---|
 | Airflow DAG Python | 약 30개 이상 |
 | dbt SQL models/macros | 약 80개 이상 |
@@ -13,17 +15,15 @@
 | Dockerfile | 약 20개 |
 | Jenkins Pipeline | 1개, 약 300라인 |
 
-이 정도면 “단일 배치 코드”가 아니라 **운영 중인 데이터 플랫폼 레포지토리**로 보는 것이 맞습니다.
+파일 수보다 중요한 점은 각 영역이 따로 존재하는 것이 아니라 서로 연결되어 있다는 점입니다. Terraform은 실행 기반을 만들고, Kubernetes는 운영 컴포넌트를 올리며, Jenkins는 이미지를 배포하고, Airflow/dbt는 실제 데이터 처리를 담당합니다.
 
----
+## Branch별 확인 내용
 
-## 2. Branch별 역할
+### Terraform branch
 
-### `kcar_terraform` 계열
+확인된 작업 범위입니다.
 
-확인된 역할:
-
-- AWS VPC/Subnet/IGW/NAT 구성
+- VPC/Subnet/IGW/NAT 구성
 - Private Hub, Management, DB subnet 분리
 - ECR/S3 VPC Endpoint 구성
 - Transit Gateway attachment 구성
@@ -31,15 +31,11 @@
 - EC2, RDS PostgreSQL, S3, ECR, IAM 모듈화
 - Terraform state bootstrap 구성
 
-포트폴리오 포인트:
+공개용 문서에서는 실제 리소스명과 계정 정보를 제거하고, 모듈 분리 방식과 Private 중심 네트워크 설계를 남겼습니다.
 
-> 네트워크, 보안, 컴퓨트, DB, 스토리지, 레지스트리를 Terraform 모듈로 분리한 IaC 구조를 설계했습니다.
+### Kubernetes branch
 
----
-
-### `kcar_k8s` 계열
-
-확인된 역할:
+확인된 작업 범위입니다.
 
 - Airflow Helm values
 - dbt Runner Deployment
@@ -49,20 +45,13 @@
 - Grafana dashboard ConfigMap
 - ECR token refresher CronJob
 
-포트폴리오 포인트:
+이 브랜치는 운영 흔적이 많이 남아 있었습니다. 특히 Airflow, Jenkins, ArgoCD, Monitoring을 각각 Helm values로 관리하고, ECR token 만료를 CronJob으로 처리한 부분은 공개용 예시로 남길 가치가 있었습니다.
 
-> k3s 위에 데이터 플랫폼 운영에 필요한 Workflow, CI/CD, GitOps, Observability 컴포넌트를 Helm 기반으로 선언적으로 관리했습니다.
+다만 원본 values에는 일부 접속 정보성 값이 포함되어 있어 공개용에서는 Secret 참조 방식으로 바꿨습니다.
 
-주의할 점:
+### Main branch
 
-- Postgres exporter values 쪽에서 DB 접속 정보가 평문으로 들어간 부분이 보였습니다.
-- 포트폴리오에서는 반드시 Kubernetes Secret 참조 방식으로 바꿔야 합니다.
-
----
-
-### `kcar_main` 계열
-
-확인된 역할:
+확인된 작업 범위입니다.
 
 - Jenkinsfile 기반 CI/CD
 - `appConfigs.json` 기반 컴포넌트 매핑
@@ -72,15 +61,11 @@
 - Helm values image tag update
 - Manifest branch push
 
-포트폴리오 포인트:
+여기서 중요한 부분은 Jenkinsfile이 단순 빌드 스크립트가 아니라는 점입니다. 변경된 파일을 기준으로 빌드 대상을 계산하고, 빌드 결과를 Kubernetes manifest branch에 반영하는 구조였습니다.
 
-> 변경 경로를 감지해 필요한 이미지만 빌드하고, 빌드 결과를 Kubernetes manifest branch에 반영하는 GitOps형 CI/CD를 구현했습니다.
+### Dags branch
 
----
-
-### `kcar_dags` 계열
-
-확인된 역할:
+확인된 작업 범위입니다.
 
 - Airflow DAG 목록
 - dbt project/models/macros
@@ -92,86 +77,72 @@
 - Identity Resolution 실행
 - Braze segment 변환/전달
 
-포트폴리오 포인트:
+DAG는 단순 스케줄러 역할만 하는 것이 아니라, 소스 완료 확인, 상태 테이블 기록, 파일 처리, dbt 실행, 외부 시스템 refresh까지 포함하고 있었습니다.
 
-> Airflow Dataset과 dbt 모델을 활용해 LV0 Raw → LV1 Standardization → LV2 Mart 흐름을 구성하고, 외부 CRM/Data Cloud 갱신까지 자동화했습니다.
+## 공개용 예시로 남긴 핵심 코드
 
----
+### `daily_fdw_sync_sanitized.py`
 
-## 3. 특히 강하게 어필할 코드
+이 코드는 운영 중 고려해야 하는 조건이 많이 포함되어 있어 공개용 예시로 분리했습니다.
 
-### 1순위: `daily_fdw_sync.py`
+- 소스 완료 상태 확인 후 동기화 시작
+- 복호화 필요 여부에 따라 CTAS 경로와 Python batch 경로 분리
+- server-side cursor와 `execute_values` 기반 batch insert
+- temp table 적재 후 성공 시 target table swap
+- 테이블별 sync status 기록
+- 실패 시 기존 target table 보호
 
-좋은 이유:
+공개용 예시는 실제 테이블명과 복호화 대상 컬럼을 일반명으로 바꿨습니다.
 
-- 운영 난이도가 높습니다.
-- 단순 복사와 복호화 대상 복사를 분기합니다.
-- 대용량 처리를 고려한 batch fetch/insert가 있습니다.
-- 실패 시 기존 target 보호를 위해 temp table swap 구조를 사용합니다.
-- 상태 테이블 기반으로 동기화 완료 여부를 관리합니다.
-- 특정 테이블 예외 처리까지 반영되어 있습니다.
+### `Jenkinsfile` + `appConfigs.json`
 
-포트폴리오 설명:
+이 코드는 배포 자동화 흐름을 설명하기 위해 공개용 예시로 분리했습니다.
 
-> FDW 소스 테이블 완료 여부를 확인한 뒤, 일반 테이블은 CTAS로 빠르게 복제하고, 개인정보 복호화가 필요한 테이블만 Python batch 처리 경로로 분기했습니다. 복호화 경로는 임시 테이블에 먼저 적재한 뒤 성공 시점에만 target으로 swap하여 중간 실패가 기존 데이터를 깨뜨리지 않도록 설계했습니다.
+- 변경 파일 기반 빌드 대상 계산
+- 컴포넌트별 Dockerfile/ECR/Helm values 경로 매핑
+- 여러 대상 병렬 빌드
+- ECR push 이후 manifest branch의 image tag 갱신
+- ArgoCD가 바라보는 Git 상태 변경
 
----
+공개용 예시는 실제 ECR registry, Git URL, credential ID를 placeholder로 바꿨습니다.
 
-### 2순위: Jenkinsfile + appConfigs.json
+### Terraform module skeleton
 
-좋은 이유:
+Terraform 쪽은 전체 원본을 공개하기보다 모듈 분리 방식만 남겼습니다.
 
-- 운영 자동화 역량이 보입니다.
-- 컴포넌트 추가에 강한 구조입니다.
-- Docker/ECR/K8s/GitOps가 연결됩니다.
-- 변경 감지 + 병렬 배포가 구현되어 있습니다.
+- network
+- security
+- database
+- ecr
 
-포트폴리오 설명:
+실제 CIDR, TGW ID, bucket 이름, account ID는 제거했습니다.
 
-> appConfigs.json을 단일 배포 명세로 사용하여 Jenkinsfile의 하드코딩을 줄이고, 변경 파일 기준으로 필요한 컴포넌트만 선택 빌드했습니다. 빌드 후에는 ECR 이미지 태그를 Helm values에 반영하고 manifest branch로 push하여 GitOps 배포 흐름을 완성했습니다.
+### dbt model example
 
----
+dbt 쪽은 실제 업무 테이블명을 그대로 쓰지 않고, 고객 프로필 마트 예시로 재구성했습니다.
 
-### 3순위: Terraform modules
+- 고객 기본 정보
+- 이벤트 집계
+- 주문 집계
+- 마케팅 수신 동의
+- 이메일/전화번호 정규화 macro
 
-좋은 이유:
+## 공개 전에 제거한 항목
 
-- 단순 EC2 생성이 아니라 플랫폼 인프라 전체를 코드화했습니다.
-- 보안/네트워크/운영 접근 정책을 설명하기 좋습니다.
+원본에서 아래 유형은 공개용 저장소에 남기지 않았습니다.
 
-포트폴리오 설명:
+- AWS Account ID
+- ECR Registry 주소
+- S3 Bucket 실명
+- RDS Endpoint
+- DB username/password 성격의 값
+- GitHub organization/repository private URL
+- 내부 이메일
+- Transit Gateway, VPC, Subnet, Security Group 등 실제 resource ID
+- 회사명/고객사명/내부 시스템명
+- 실제 업무 테이블명과 직접 식별 가능한 컬럼명
+- 운영 장애 로그 원문
 
-> Private subnet 중심으로 운영 서버와 DB를 배치하고, SSM 접근과 VPC Endpoint를 활용해 외부 노출을 줄였습니다. 인프라는 Terraform 모듈로 분리하여 재사용성과 변경 안전성을 확보했습니다.
+## 정리
 
----
-
-### 4순위: dbt 모델링
-
-좋은 이유:
-
-- 데이터 엔지니어링의 본질적인 모델링 역량이 보입니다.
-- 여러 소스 시스템을 고객 단위로 통합하는 흐름이 있습니다.
-- 클렌징 macro도 있습니다.
-
-포트폴리오 설명:
-
-> 여러 업무 시스템의 고객 접점 데이터를 LV1에서 표준화하고, LV2에서 고객 ID 기준으로 통합 마트를 생성했습니다. 이메일/전화번호/이름/주소 클렌징 로직을 dbt macro로 공통화하여 모델 간 중복을 줄였습니다.
-
----
-
-## 4. 공개하면 위험한 내용
-
-원본에서 확인된 민감 요소는 다음 범주입니다.
-
-- 실제 AWS Account ID
-- 실제 ECR Registry 주소
-- 실제 S3 Bucket 이름
-- 실제 RDS Endpoint
-- 실제 DB 접속 사용자/패스워드성 값
-- 실제 GitHub 조직/레포 URL
-- 실제 사내 이메일
-- 실제 Transit Gateway ID 등 AWS Resource ID
-- 내부 업무 시스템명/테이블명/컬럼명
-- 고객 데이터 관련 컬럼명 중 직접 식별 가능성이 있는 항목
-
-따라서 GitHub 공개용으로는 원본이 아니라 **이 저장소의 예시처럼 구조만 재현한 sanitized version**을 올리는 것을 권장합니다.
+이 저장소는 회사 원본 코드를 공개하기 위한 저장소가 아닙니다. 원본 프로젝트에서 다뤘던 구조를 기준으로, 공개 가능한 수준의 샘플 코드와 문서만 다시 구성했습니다.
