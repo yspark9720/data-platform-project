@@ -19,7 +19,7 @@
 
 ## 2. Branch별 역할
 
-### `terraform` branch 계열
+### `kcar_terraform` 계열
 
 확인된 역할:
 
@@ -37,7 +37,7 @@
 
 ---
 
-### `k8s` branch 계열
+### `kcar_k8s` 계열
 
 확인된 역할:
 
@@ -60,7 +60,7 @@
 
 ---
 
-### `main` branch 계열
+### `kcar_main` 계열
 
 확인된 역할:
 
@@ -78,7 +78,7 @@
 
 ---
 
-### `dags` branch 계열
+### `kcar_dags` 계열
 
 확인된 역할:
 
